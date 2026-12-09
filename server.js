@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { STRUCTURAL_CATALOG, STRUCTURAL_PHASES, STRUCTURAL_TEMPLATES } = require('./structural-catalog');
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
@@ -289,6 +290,66 @@ CREATE TABLE IF NOT EXISTS agenda_events (
 );
 CREATE INDEX IF NOT EXISTS idx_agenda_date ON agenda_events(date);
 
+-- ========= COTIZACION ESTRUCTURAL (v2.3) =========
+
+-- Catalogo de partidas de obra. Precio = mano de obra (nivel) + material.
+CREATE TABLE IF NOT EXISTS structural_items (
+  id         TEXT PRIMARY KEY,
+  code       TEXT,
+  phase      TEXT,                    -- preliminares, fundaciones, estructura, ...
+  name       TEXT NOT NULL,
+  unit       TEXT DEFAULT 'm2',
+  mo_low     REAL DEFAULT 0,          -- mano de obra: destajo / obra repetitiva
+  mo_mid     REAL DEFAULT 0,          -- mano de obra: subcontrato tipico
+  mo_high    REAL DEFAULT 0,          -- mano de obra: obra chica / altura / acceso dificil
+  material   REAL DEFAULT 0,          -- costo de material por unidad
+  source     TEXT,                    -- Contraloria / Propio / Mercado
+  templates  TEXT,                    -- on,rm,ac,gl
+  notes      TEXT,
+  sort_order INTEGER DEFAULT 0,
+  active     INTEGER DEFAULT 1,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_struct_phase ON structural_items(phase);
+
+-- Levantamiento: la hoja de medicion de una obra
+CREATE TABLE IF NOT EXISTS surveys (
+  id          TEXT PRIMARY KEY,
+  number      TEXT,
+  name        TEXT NOT NULL,
+  client_id   TEXT,
+  project_id  TEXT,
+  quote_id    TEXT,                   -- cotizacion generada desde este levantamiento
+  template    TEXT DEFAULT 'rm',      -- on, rm, ac, gl
+  mo_level    TEXT DEFAULT 'mid',     -- low, mid, high
+  margin_pct  REAL DEFAULT 0,
+  location    TEXT,
+  notes       TEXT,
+  created_at  TEXT,
+  updated_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_surveys_client ON surveys(client_id);
+
+-- Lineas del levantamiento. Los precios se congelan al agregarlas.
+CREATE TABLE IF NOT EXISTS survey_lines (
+  id         TEXT PRIMARY KEY,
+  survey_id  TEXT NOT NULL,
+  item_id    TEXT,                    -- null si es una partida escrita a mano
+  code       TEXT,
+  phase      TEXT,
+  name       TEXT,
+  unit       TEXT,
+  qty        REAL DEFAULT 0,
+  mo_unit    REAL DEFAULT 0,
+  mat_unit   REAL DEFAULT 0,
+  line_total REAL DEFAULT 0,
+  position   INTEGER DEFAULT 0,
+  notes      TEXT,
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_slines_survey ON survey_lines(survey_id);
+
 CREATE TABLE IF NOT EXISTS leads (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
@@ -328,6 +389,29 @@ ensureCol('clients',     'interest',    "TEXT");
 ensureCol('clients',     'value_est',   "REAL DEFAULT 0");
 ensureCol('clients',     'next_action', "TEXT");
 ensureCol('clients',     'next_date',   "TEXT");
+
+// ---------- Siembra del catalogo estructural ----------
+// Inserta las partidas que falten por 'code'. Nunca pisa precios ya editados
+// por el usuario: si el code ya existe, se deja como esta.
+function seedStructuralCatalog() {
+  const existing = new Set(
+    db.prepare('SELECT code FROM structural_items').all().map(r => r.code)
+  );
+  const ins = db.prepare(`INSERT INTO structural_items
+    (id, code, phase, name, unit, mo_low, mo_mid, mo_high, material, source,
+     templates, notes, sort_order, active, created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`);
+  let added = 0;
+  const t = now();
+  STRUCTURAL_CATALOG.forEach((it, i) => {
+    if (existing.has(it.code)) return;
+    ins.run(uid(), it.code, it.phase, it.name, it.unit,
+            it.mo_low || 0, it.mo_mid || 0, it.mo_high || 0, it.material || 0,
+            it.source || '', it.templates || '', it.notes || '', i, t, t);
+    added++;
+  });
+  if (added) console.log(`Catalogo estructural: ${added} partidas nuevas sembradas`);
+}
 
 // ---------- Valores por defecto (primera corrida) ----------
 const DEFAULT_META = {
@@ -383,6 +467,9 @@ const now  = () => new Date().toISOString();
 const num  = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const r2   = (n) => Math.round((num(n) + Number.EPSILON) * 100) / 100;
 const str  = (v) => (v == null ? '' : String(v));
+
+// El catalogo estructural se siembra aqui, ya con uid() y now() disponibles
+seedStructuralCatalog();
 
 function nextQuoteNumber() {
   const prefix = metaGet('quote_prefix') || 'COT';
@@ -1253,6 +1340,265 @@ app.put('/api/leads/:id', wrap((req, res) => {
 app.delete('/api/leads/:id', wrap((req, res) => {
   db.prepare('DELETE FROM leads WHERE id=?').run(req.params.id);
   res.json({ ok: true });
+}));
+
+// ============================================================
+// COTIZACION ESTRUCTURAL — catalogo de partidas
+// ============================================================
+app.get('/api/structural/catalog', wrap((req, res) => {
+  const items = db.prepare('SELECT * FROM structural_items WHERE active=1 ORDER BY sort_order, code').all();
+  res.json({ items, phases: STRUCTURAL_PHASES, templates: STRUCTURAL_TEMPLATES });
+}));
+
+app.post('/api/structural/catalog', wrap((req, res) => {
+  const b = req.body || {}; const id = uid(); const t = now();
+  const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order),0) m FROM structural_items').get().m;
+  db.prepare(`INSERT INTO structural_items
+    (id, code, phase, name, unit, mo_low, mo_mid, mo_high, material, source,
+     templates, notes, sort_order, active, created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+    .run(id, str(b.code) || 'USR-' + String(maxOrder + 1).padStart(3, '0'),
+         str(b.phase) || 'acabados', str(b.name).trim(), str(b.unit) || 'm2',
+         num(b.mo_low), num(b.mo_mid), num(b.mo_high), num(b.material),
+         str(b.source) || 'Propio', str(b.templates), str(b.notes), maxOrder + 1, t, t);
+  res.json(db.prepare('SELECT * FROM structural_items WHERE id=?').get(id));
+}));
+
+app.put('/api/structural/catalog/:id', wrap((req, res) => {
+  const b = req.body || {};
+  db.prepare(`UPDATE structural_items SET code=?, phase=?, name=?, unit=?,
+    mo_low=?, mo_mid=?, mo_high=?, material=?, source=?, templates=?, notes=?,
+    active=?, updated_at=? WHERE id=?`)
+    .run(str(b.code), str(b.phase), str(b.name).trim(), str(b.unit) || 'm2',
+         num(b.mo_low), num(b.mo_mid), num(b.mo_high), num(b.material),
+         str(b.source), str(b.templates), str(b.notes),
+         b.active === 0 || b.active === false ? 0 : 1, now(), req.params.id);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/structural/catalog/:id', wrap((req, res) => {
+  db.prepare('DELETE FROM structural_items WHERE id=?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+// ============================================================
+// COTIZACION ESTRUCTURAL — levantamientos
+// ============================================================
+function surveyNumber() {
+  const n = Number(metaGet('next_survey_number') || 1);
+  metaSet('next_survey_number', n + 1);
+  return `LEV-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
+}
+
+function moForLevel(item, level) {
+  if (level === 'low')  return num(item.mo_low);
+  if (level === 'high') return num(item.mo_high);
+  return num(item.mo_mid);
+}
+
+function getSurveyFull(id) {
+  const s = db.prepare('SELECT * FROM surveys WHERE id=?').get(id);
+  if (!s) return null;
+  s.client = s.client_id ? db.prepare('SELECT * FROM clients WHERE id=?').get(s.client_id) : null;
+  s.lines = db.prepare('SELECT * FROM survey_lines WHERE survey_id=? ORDER BY position, rowid').all(id);
+  // Totales por fase y generales
+  const byPhase = {};
+  let cost = 0, moTotal = 0, matTotal = 0;
+  s.lines.forEach(l => {
+    const lt = num(l.line_total);
+    cost += lt;
+    moTotal  += num(l.mo_unit) * num(l.qty);
+    matTotal += num(l.mat_unit) * num(l.qty);
+    byPhase[l.phase] = r2((byPhase[l.phase] || 0) + lt);
+  });
+  s.cost = r2(cost);
+  s.mo_total = r2(moTotal);
+  s.mat_total = r2(matTotal);
+  s.by_phase = byPhase;
+  s.margin_amount = r2(s.cost * num(s.margin_pct) / 100);
+  s.sell_price = r2(s.cost + s.margin_amount);
+  return s;
+}
+
+app.get('/api/surveys', wrap((req, res) => {
+  const list = db.prepare(`
+    SELECT s.*, c.name AS client_name,
+      COALESCE((SELECT SUM(line_total) FROM survey_lines WHERE survey_id = s.id), 0) AS cost,
+      (SELECT COUNT(*) FROM survey_lines WHERE survey_id = s.id) AS line_count
+    FROM surveys s LEFT JOIN clients c ON c.id = s.client_id
+    ORDER BY s.created_at DESC`).all();
+  list.forEach(s => {
+    s.cost = r2(s.cost);
+    s.sell_price = r2(s.cost * (1 + num(s.margin_pct) / 100));
+  });
+  res.json(list);
+}));
+
+app.get('/api/surveys/:id', wrap((req, res) => {
+  const s = getSurveyFull(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Levantamiento no encontrado' });
+  res.json(s);
+}));
+
+app.post('/api/surveys', wrap((req, res) => {
+  const b = req.body || {}; const id = uid(); const t = now();
+  const template = str(b.template) || 'rm';
+  const level = str(b.mo_level) || 'mid';
+  db.prepare(`INSERT INTO surveys
+    (id, number, name, client_id, project_id, template, mo_level, margin_pct,
+     location, notes, created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, surveyNumber(), str(b.name).trim() || 'Levantamiento sin nombre',
+         b.client_id || null, b.project_id || null, template, level,
+         num(b.margin_pct), str(b.location), str(b.notes), t, t);
+
+  // Precarga las partidas tipicas de la plantilla elegida, en cantidad 0
+  if (b.prefill !== false) {
+    const items = db.prepare('SELECT * FROM structural_items WHERE active=1 ORDER BY sort_order').all()
+      .filter(it => String(it.templates || '').split(',').map(x => x.trim()).includes(template));
+    const ins = db.prepare(`INSERT INTO survey_lines
+      (id, survey_id, item_id, code, phase, name, unit, qty, mo_unit, mat_unit,
+       line_total, position, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    items.forEach((it, i) => {
+      ins.run(uid(), id, it.id, it.code, it.phase, it.name, it.unit, 0,
+              moForLevel(it, level), num(it.material), 0, i, t);
+    });
+  }
+  res.json(getSurveyFull(id));
+}));
+
+app.put('/api/surveys/:id', wrap((req, res) => {
+  const b = req.body || {};
+  const cur = db.prepare('SELECT * FROM surveys WHERE id=?').get(req.params.id);
+  if (!cur) return res.status(404).json({ error: 'No encontrado' });
+  const newLevel = str(b.mo_level) || cur.mo_level;
+  tx(() => {
+    db.prepare(`UPDATE surveys SET name=?, client_id=?, project_id=?, template=?,
+      mo_level=?, margin_pct=?, location=?, notes=?, updated_at=? WHERE id=?`)
+      .run(str(b.name).trim() || cur.name, b.client_id || null, b.project_id || null,
+           str(b.template) || cur.template, newLevel, num(b.margin_pct),
+           str(b.location), str(b.notes), now(), cur.id);
+    // Si cambio el nivel de mano de obra, recalcula todas las lineas del catalogo
+    if (newLevel !== cur.mo_level) {
+      const lines = db.prepare('SELECT * FROM survey_lines WHERE survey_id=? AND item_id IS NOT NULL').all(cur.id);
+      const upd = db.prepare('UPDATE survey_lines SET mo_unit=?, line_total=? WHERE id=?');
+      lines.forEach(l => {
+        const it = db.prepare('SELECT * FROM structural_items WHERE id=?').get(l.item_id);
+        if (!it) return;
+        const mo = moForLevel(it, newLevel);
+        upd.run(mo, r2(num(l.qty) * (mo + num(l.mat_unit))), l.id);
+      });
+    }
+  });
+  res.json(getSurveyFull(cur.id));
+}));
+
+app.delete('/api/surveys/:id', wrap((req, res) => {
+  tx(() => {
+    db.prepare('DELETE FROM survey_lines WHERE survey_id=?').run(req.params.id);
+    db.prepare('DELETE FROM surveys WHERE id=?').run(req.params.id);
+  });
+  res.json({ ok: true });
+}));
+
+// Actualizar la cantidad (o cualquier campo) de una linea
+app.put('/api/survey-lines/:id', wrap((req, res) => {
+  const b = req.body || {};
+  const cur = db.prepare('SELECT * FROM survey_lines WHERE id=?').get(req.params.id);
+  if (!cur) return res.status(404).json({ error: 'Línea no encontrada' });
+  const qty = b.qty !== undefined ? num(b.qty) : num(cur.qty);
+  const mo  = b.mo_unit  !== undefined ? num(b.mo_unit)  : num(cur.mo_unit);
+  const mat = b.mat_unit !== undefined ? num(b.mat_unit) : num(cur.mat_unit);
+  db.prepare(`UPDATE survey_lines SET name=?, unit=?, qty=?, mo_unit=?, mat_unit=?,
+    line_total=?, notes=? WHERE id=?`)
+    .run(b.name !== undefined ? str(b.name) : cur.name,
+         b.unit !== undefined ? str(b.unit) : cur.unit,
+         qty, mo, mat, r2(qty * (mo + mat)),
+         b.notes !== undefined ? str(b.notes) : cur.notes, cur.id);
+  res.json({ ok: true, line_total: r2(qty * (mo + mat)) });
+}));
+
+// Agregar una partida al levantamiento (del catalogo o escrita a mano)
+app.post('/api/surveys/:id/lines', wrap((req, res) => {
+  const b = req.body || {};
+  const s = db.prepare('SELECT * FROM surveys WHERE id=?').get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Levantamiento no encontrado' });
+  const maxPos = db.prepare('SELECT COALESCE(MAX(position),-1) m FROM survey_lines WHERE survey_id=?').get(req.params.id).m;
+  const id = uid();
+  let code = str(b.code), phase = str(b.phase) || 'acabados', name = str(b.name),
+      unit = str(b.unit) || 'm2', mo = num(b.mo_unit), mat = num(b.mat_unit),
+      itemId = null;
+  if (b.item_id) {
+    const it = db.prepare('SELECT * FROM structural_items WHERE id=?').get(b.item_id);
+    if (it) {
+      itemId = it.id; code = it.code; phase = it.phase; name = it.name; unit = it.unit;
+      mo = moForLevel(it, s.mo_level); mat = num(it.material);
+    }
+  }
+  const qty = num(b.qty);
+  db.prepare(`INSERT INTO survey_lines
+    (id, survey_id, item_id, code, phase, name, unit, qty, mo_unit, mat_unit,
+     line_total, position, notes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, s.id, itemId, code, phase, name, unit, qty, mo, mat,
+         r2(qty * (mo + mat)), maxPos + 1, str(b.notes), now());
+  res.json({ id });
+}));
+
+app.delete('/api/survey-lines/:id', wrap((req, res) => {
+  db.prepare('DELETE FROM survey_lines WHERE id=?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+// Generar una cotizacion a partir del levantamiento
+app.post('/api/surveys/:id/to-quote', wrap((req, res) => {
+  const s = getSurveyFull(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Levantamiento no encontrado' });
+  const used = s.lines.filter(l => num(l.qty) > 0);
+  if (!used.length) return res.status(400).json({ error: 'El levantamiento no tiene cantidades. Llena al menos una partida.' });
+
+  const b = req.body || {};
+  const quoteId = uid();
+  const number = nextQuoteNumber();
+  const t = now();
+  const phaseLabel = {};
+  STRUCTURAL_PHASES.forEach(p => { phaseLabel[p.key] = p.label; });
+
+  // Una partida de cotizacion por cada linea con cantidad
+  const items = used.map(l => ({
+    description: `${phaseLabel[l.phase] || l.phase} — ${l.name}`,
+    cost_type: l.phase === 'papel-ahumado' ? 'materiales'
+             : l.phase === 'pintura' ? 'pintura'
+             : ['preliminares','fundaciones','estructura','mamposteria','repello'].includes(l.phase) ? 'mano-obra'
+             : 'materiales',
+    category: 'remodelacion',
+    unit: l.unit, is_area: 0, qty: num(l.qty),
+    unit_price: r2(num(l.mo_unit) + num(l.mat_unit)),
+    taxable: 1, apply_margin: 1
+  }));
+
+  const quote = {
+    client_id: s.client_id, title: s.name,
+    status: 'borrador', issue_date: t.slice(0, 10),
+    valid_until: new Date(Date.now() + Number(metaGet('validity_days') || 15) * 864e5).toISOString().slice(0, 10),
+    tax_rate: num(b.tax_rate !== undefined ? b.tax_rate : metaGet('tax_rate')),
+    margin_pct: num(s.margin_pct),
+    discount_type: 'none', discount_value: 0,
+    notes: str(b.notes) || str(s.notes),
+    terms: str(metaGet('default_terms'))
+  };
+
+  tx(() => {
+    db.prepare(`INSERT INTO quotes
+      (id, number, client_id, title, status, issue_date, valid_until, tax_rate, margin_pct,
+       discount_type, discount_value, notes, terms, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(quoteId, number, quote.client_id, quote.title, quote.status, quote.issue_date,
+           quote.valid_until, quote.tax_rate, quote.margin_pct, quote.discount_type,
+           quote.discount_value, quote.notes, quote.terms, t, t);
+    saveQuoteItems(quoteId, items, quote);
+    db.prepare('UPDATE surveys SET quote_id=?, updated_at=? WHERE id=?').run(quoteId, t, s.id);
+  });
+  res.json(getQuoteFull(quoteId));
 }));
 
 // ---------- Alertas para el dashboard ----------

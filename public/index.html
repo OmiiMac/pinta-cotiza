@@ -1020,6 +1020,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
     <button class="drawer-item active" data-v="dash"      onclick="drawerGo('dash')"><span class="di-ic">🏠</span><span class="di-lbl">Inicio</span><span class="di-arrow">→</span></button>
     <button class="drawer-item" data-v="projects"  onclick="drawerGo('projects')"><span class="di-ic">💼</span><span class="di-lbl">Proyectos</span><span class="di-arrow">→</span></button>
     <button class="drawer-item" data-v="quotes"    onclick="drawerGo('quotes')"><span class="di-ic">🧾</span><span class="di-lbl">Cotizaciones</span><span class="di-arrow">→</span></button>
+    <button class="drawer-item" data-v="surveys"   onclick="drawerGo('surveys')"><span class="di-ic">📋</span><span class="di-lbl">Levantamientos de obra</span><span class="di-arrow">→</span></button>
     <button class="drawer-item" data-v="clients"   onclick="drawerGo('clients')"><span class="di-ic">👥</span><span class="di-lbl">Clientes y Prospectos</span><span class="di-arrow">→</span></button>
     <button class="drawer-item" data-v="personnel" onclick="drawerGo('personnel')"><span class="di-ic">👷</span><span class="di-lbl">Personal</span><span class="di-arrow">→</span></button>
     <button class="drawer-item" data-v="finances"  onclick="drawerGo('finances')"><span class="di-ic">💰</span><span class="di-lbl">Finanzas</span><span class="di-arrow">→</span></button>
@@ -1548,6 +1549,43 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
     <div class="panel"><div id="leadsList"></div></div>
   </section>
 
+  <!-- ============== LEVANTAMIENTOS DE OBRA ============== -->
+  <section class="view" id="view-surveys">
+    <div class="page-head">
+      <h1>📋 Levantamientos de obra</h1>
+      <input id="surveySearch" placeholder="🔎 Buscar..." oninput="renderSurveys()">
+      <div class="spacer"></div>
+      <button class="btn ghost sm" onclick="go('structcatalog')">⚙️ Catálogo de partidas</button>
+      <button class="btn primary" onclick="newSurvey()">+ Nuevo levantamiento</button>
+    </div>
+    <div class="panel"><div id="surveysList"></div></div>
+  </section>
+
+  <!-- Editor de levantamiento -->
+  <section class="view" id="view-surveyeditor">
+    <div class="page-head">
+      <button class="btn ghost sm" onclick="go('surveys')">← Volver</button>
+      <h1 id="survTitle">Levantamiento</h1>
+      <span id="survNumber" class="tag mono"></span>
+      <div class="spacer"></div>
+      <button class="btn ghost sm" onclick="saveSurvey()">Guardar</button>
+      <button class="btn green" onclick="surveyToQuote()">🧾 Generar cotización</button>
+    </div>
+    <div id="surveyEditor"></div>
+  </section>
+
+  <!-- Catálogo de partidas estructurales -->
+  <section class="view" id="view-structcatalog">
+    <div class="page-head">
+      <button class="btn ghost sm" onclick="go('surveys')">← Volver</button>
+      <h1>⚙️ Catálogo de partidas de obra</h1>
+      <input id="structSearch" placeholder="🔎 Buscar partida..." oninput="renderStructCatalog()">
+      <div class="spacer"></div>
+      <button class="btn primary" onclick="editStructItem()">+ Nueva partida</button>
+    </div>
+    <div class="panel"><div id="structCatalogList"></div></div>
+  </section>
+
   <!-- ============== REPORTES ============== -->
   <section class="view" id="view-reports">
     <div class="page-head">
@@ -1644,6 +1682,8 @@ function go(v){
   if(v==='agenda') renderAgenda();
   if(v==='leads') renderLeads();
   if(v==='reports') renderReports();
+  if(v==='surveys') renderSurveys();
+  if(v==='structcatalog') renderStructCatalog();
   updateQuoteFab();
 }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>go(b.dataset.v));
@@ -4687,6 +4727,421 @@ async function saveLead(id){
 async function delLead(id){
   if(!confirm('¿Eliminar este prospecto?')) return;
   try{ await api.send('DELETE','/api/leads/'+id); renderLeads(); }catch(e){ toast(e.message,true); }
+}
+
+// ============================================================
+// LEVANTAMIENTOS DE OBRA (cotización estructural)
+// ============================================================
+S.surveys=[]; S.editingSurvey=null; S.structCat=null; S.collapsedPhases={};
+
+const MO_LEVELS = {
+  low:  {lbl:'Bajo',  desc:'Destajo u obra grande y repetitiva'},
+  mid:  {lbl:'Medio', desc:'Subcontrato típico con margen'},
+  high: {lbl:'Alto',  desc:'Obra chica, altura, acceso difícil o urgente'}
+};
+
+async function loadStructCatalog(){
+  if(S.structCat) return S.structCat;
+  try{ S.structCat = await api.get('/api/structural/catalog'); }catch(e){ S.structCat={items:[],phases:[],templates:[]}; }
+  return S.structCat;
+}
+function phaseInfo(key){
+  const p = (S.structCat?.phases||[]).find(x=>x.key===key);
+  return p || {key, label:key, icon:'•'};
+}
+
+async function renderSurveys(){
+  await loadStructCatalog();
+  try{ S.surveys = await api.get('/api/surveys'); }catch(e){}
+  const q=($('surveySearch')?.value||'').toLowerCase();
+  let list=S.surveys;
+  if(q) list=list.filter(s=>[s.name,s.number,s.client_name,s.location].some(f=>String(f||'').toLowerCase().includes(q)));
+  if(!list.length){ $('surveysList').innerHTML = emptyBox('Sin levantamientos','Crea uno para medir una obra partida por partida y convertirla en cotización.'); return; }
+  const tplLbl={}; (S.structCat.templates||[]).forEach(t=>tplLbl[t.key]=t.label);
+  $('surveysList').innerHTML = `<div class="tscroll"><table class="tbl"><thead><tr>
+    <th>Nº</th><th>Obra</th><th>Cliente</th><th>Tipo</th><th>Nivel M.O.</th>
+    <th class="num">Partidas</th><th class="num">Costo</th><th class="num">Precio venta</th><th></th>
+    </tr></thead><tbody>${list.map(s=>`<tr>
+      <td><span class="linklike mono" onclick="openSurvey('${s.id}')">${esc(s.number||'—')}</span></td>
+      <td><b>${esc(s.name)}</b>${s.location?`<div style="font-size:11px;color:var(--muted)">${esc(s.location)}</div>`:''}</td>
+      <td>${esc(s.client_name||'—')}</td>
+      <td>${esc(tplLbl[s.template]||s.template)}</td>
+      <td>${MO_LEVELS[s.mo_level]?.lbl||s.mo_level}</td>
+      <td class="num mono">${s.line_count}</td>
+      <td class="num mono">${money(s.cost)}</td>
+      <td class="num mono" style="color:var(--cyan2)"><b>${money(s.sell_price)}</b></td>
+      <td class="num" style="white-space:nowrap">
+        <button class="btn sm ghost" onclick="openSurvey('${s.id}')">Abrir</button>
+        <button class="btn sm ghost" style="color:#e55;border-color:#e55" onclick="delSurvey('${s.id}','${esc(s.name)}')">🗑</button>
+      </td></tr>`).join('')}</tbody></table></div>`;
+}
+
+async function newSurvey(){
+  await loadStructCatalog();
+  const tpls = S.structCat.templates||[];
+  openModal(`<h3>Nuevo levantamiento de obra</h3>
+    <div class="form-grid">
+      <label class="f"><span>Nombre de la obra</span><input id="ns_name" placeholder="Ej: Remodelación oficina Costa del Este"></label>
+      <label class="f"><span>Cliente</span><select id="ns_client">${clientOptions('')}</select></label>
+      <label class="f"><span>Ubicación</span><input id="ns_loc" placeholder="Ciudad / sitio"></label>
+      <label class="f"><span>Ganancia %</span><input type="number" step="1" min="0" id="ns_margin" value="30"></label>
+    </div>
+    <label class="f"><span>Tipo de obra — precarga las partidas típicas</span>
+      <select id="ns_tpl">${tpls.map(t=>`<option value="${t.key}" ${t.key==='rm'?'selected':''}>${esc(t.label)} — ${esc(t.desc)}</option>`).join('')}</select>
+    </label>
+    <label class="f"><span>Nivel de mano de obra</span>
+      <select id="ns_level">${Object.entries(MO_LEVELS).map(([k,v])=>`<option value="${k}" ${k==='mid'?'selected':''}>${v.lbl} — ${v.desc}</option>`).join('')}</select>
+    </label>
+    <div class="hint">Se cargan todas las partidas del tipo elegido en cantidad cero. Llenas solo las que apliquen.</div>
+    <div class="modal-actions"><button class="btn ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn primary" onclick="saveNewSurvey()">Crear levantamiento</button></div>`);
+}
+async function saveNewSurvey(){
+  const b={name:$('ns_name').value,client_id:$('ns_client').value||null,location:$('ns_loc').value,
+           margin_pct:Number($('ns_margin').value||0),template:$('ns_tpl').value,mo_level:$('ns_level').value};
+  if(!b.name.trim()){ toast('Ponle nombre a la obra',true); return; }
+  try{ const s=await api.send('POST','/api/surveys',b); closeModal(); toast('Levantamiento creado ✓'); openSurvey(s.id); }
+  catch(e){ toast(e.message,true); }
+}
+
+async function openSurvey(id){
+  await loadStructCatalog();
+  try{ S.editingSurvey = await api.get('/api/surveys/'+id); S.collapsedPhases={}; renderSurveyEditor(); go('surveyeditor'); }
+  catch(e){ toast(e.message,true); }
+}
+async function delSurvey(id,name){
+  if(!confirm('¿Eliminar el levantamiento "'+name+'"?')) return;
+  try{ await api.send('DELETE','/api/surveys/'+id); toast('Levantamiento eliminado'); renderSurveys(); }
+  catch(e){ toast(e.message,true); }
+}
+
+function renderSurveyEditor(){
+  const s=S.editingSurvey; if(!s) return;
+  $('survTitle').textContent = s.name;
+  $('survNumber').textContent = s.number;
+  const tpls = S.structCat.templates||[];
+
+  // Agrupar líneas por fase, respetando el orden de las fases
+  const byPhase={};
+  s.lines.forEach(l=>{ (byPhase[l.phase]=byPhase[l.phase]||[]).push(l); });
+  const orderedPhases = (S.structCat.phases||[]).filter(p=>byPhase[p.key]);
+
+  $('surveyEditor').innerHTML = `
+    <div class="panel grid" style="grid-template-columns:2fr 1fr;align-items:start;gap:14px">
+      <div>
+        <div class="form-grid">
+          <label class="f"><span>Nombre de la obra</span><input id="se_name" value="${esc(s.name)}"></label>
+          <label class="f"><span>Cliente</span><select id="se_client">${clientOptions(s.client_id)}</select></label>
+          <label class="f"><span>Ubicación</span><input id="se_loc" value="${esc(s.location||'')}"></label>
+          <label class="f"><span>Tipo de obra</span><select id="se_tpl">${tpls.map(t=>`<option value="${t.key}" ${s.template===t.key?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label>
+          <label class="f"><span>Nivel de mano de obra</span>
+            <select id="se_level" onchange="changeMoLevel(this.value)">${Object.entries(MO_LEVELS).map(([k,v])=>`<option value="${k}" ${s.mo_level===k?'selected':''}>${v.lbl} — ${v.desc}</option>`).join('')}</select></label>
+          <label class="f"><span>Ganancia %</span><input type="number" step="1" min="0" id="se_margin" value="${s.margin_pct||0}" oninput="recalcSurveyTotals()"></label>
+        </div>
+        <label class="f"><span>Notas</span><textarea id="se_notes" rows="2">${esc(s.notes||'')}</textarea></label>
+      </div>
+      <div>
+        <div class="totals" style="max-width:none">
+          <div class="row"><span>Mano de obra</span><span id="sv_mo">${money(s.mo_total)}</span></div>
+          <div class="row"><span>Materiales</span><span id="sv_mat">${money(s.mat_total)}</span></div>
+          <div class="row"><span><b>Costo de obra</b></span><span id="sv_cost"><b>${money(s.cost)}</b></span></div>
+          <div class="row"><span>Ganancia</span><span id="sv_margin" style="color:var(--green)">${money(s.margin_amount)}</span></div>
+          <div class="row grand"><span>Precio de venta</span><b id="sv_sell">${money(s.sell_price)}</b></div>
+        </div>
+        <div class="hint" style="margin-top:8px">Solo cuentan las partidas con cantidad mayor a cero.</div>
+        <button class="btn sm ghost" style="width:100%;margin-top:8px" onclick="toggleAllPhases()">Plegar / desplegar todo</button>
+        <button class="btn sm ghost" style="width:100%;margin-top:6px" onclick="addSurveyLine()">+ Agregar partida</button>
+      </div>
+    </div>
+
+    ${orderedPhases.map(p=>surveyPhaseBlock(p, byPhase[p.key])).join('')}
+  `;
+}
+
+function surveyPhaseBlock(phase, lines){
+  const used = lines.filter(l=>Number(l.qty)>0);
+  const subtotal = used.reduce((a,l)=>a+Number(l.line_total||0),0);
+  const collapsed = S.collapsedPhases[phase.key];
+  return `<div class="panel" style="margin-top:12px">
+    <div style="display:flex;align-items:center;gap:10px;cursor:pointer;flex-wrap:wrap" onclick="togglePhase('${phase.key}')">
+      <span style="font-size:18px">${phase.icon||'•'}</span>
+      <h3 class="ttl" style="margin:0">${esc(phase.label)}</h3>
+      ${used.length?`<span class="tag" style="color:var(--green2);border-color:var(--green2)">${used.length} en uso</span>`:`<span class="tag">${lines.length} disponibles</span>`}
+      <div class="spacer" style="margin-left:auto"></div>
+      ${subtotal>0?`<b class="mono" style="color:var(--cyan2)">${money(subtotal)}</b>`:''}
+      <span style="color:var(--muted);font-size:13px">${collapsed?'▸':'▾'}</span>
+    </div>
+    <div style="${collapsed?'display:none':''};margin-top:10px">
+      <div class="tscroll"><table class="tbl"><thead><tr>
+        <th>Partida</th><th style="width:70px">Unidad</th><th class="num" style="width:110px">Cantidad</th>
+        <th class="num" style="width:90px">M.O.</th><th class="num" style="width:90px">Material</th>
+        <th class="num" style="width:95px">P. Unit.</th><th class="num" style="width:110px">Total</th><th style="width:40px"></th>
+      </tr></thead><tbody>
+      ${lines.map(l=>{
+        const pu = Number(l.mo_unit||0)+Number(l.mat_unit||0);
+        const on = Number(l.qty)>0;
+        return `<tr style="${on?'':'opacity:.55'}">
+          <td><b style="font-size:13px">${esc(l.name)}</b>
+              ${l.code?`<div style="font-size:10px;color:var(--muted2);font-family:'JetBrains Mono',monospace">${esc(l.code)}</div>`:''}</td>
+          <td style="color:var(--muted)">${esc(l.unit||'')}</td>
+          <td class="num"><input type="number" step="0.01" min="0" value="${l.qty||''}" placeholder="0"
+               style="width:100px;text-align:right;${on?'border-color:var(--cyan);color:var(--cyan2);font-weight:700':''}"
+               oninput="updSurveyLine('${l.id}','qty',this.value)"></td>
+          <td class="num"><input type="number" step="0.01" min="0" value="${l.mo_unit||0}" style="width:80px;text-align:right;font-size:12px"
+               oninput="updSurveyLine('${l.id}','mo_unit',this.value)"></td>
+          <td class="num"><input type="number" step="0.01" min="0" value="${l.mat_unit||0}" style="width:80px;text-align:right;font-size:12px"
+               oninput="updSurveyLine('${l.id}','mat_unit',this.value)"></td>
+          <td class="num mono" style="color:var(--muted)">${money(pu)}</td>
+          <td class="num mono" id="svln-${l.id}" style="${on?'color:var(--cyan2);font-weight:700':''}">${money(l.line_total)}</td>
+          <td class="num"><button class="btn sm ghost" onclick="delSurveyLine('${l.id}')" title="Quitar">✕</button></td>
+        </tr>`;
+      }).join('')}
+      </tbody></table></div>
+    </div>
+  </div>`;
+}
+
+function togglePhase(key){ S.collapsedPhases[key] = !S.collapsedPhases[key]; renderSurveyEditor(); }
+function toggleAllPhases(){
+  const phases = (S.structCat.phases||[]).map(p=>p.key);
+  const anyOpen = phases.some(k=>!S.collapsedPhases[k]);
+  phases.forEach(k=>{ S.collapsedPhases[k]=anyOpen; });
+  renderSurveyEditor();
+}
+
+let _svTimer=null;
+async function updSurveyLine(id, field, value){
+  const line = S.editingSurvey.lines.find(l=>l.id===id); if(!line) return;
+  line[field] = Number(value||0);
+  const total = Number(line.qty||0) * (Number(line.mo_unit||0)+Number(line.mat_unit||0));
+  line.line_total = Math.round(total*100)/100;
+  const cell = $('svln-'+id); if(cell){ cell.textContent = money(line.line_total);
+    cell.style.color = line.qty>0?'var(--cyan2)':''; cell.style.fontWeight = line.qty>0?'700':''; }
+  recalcSurveyTotals();
+  // Guardar con retardo para no pegarle al servidor en cada tecla
+  clearTimeout(_svTimer);
+  _svTimer = setTimeout(async ()=>{
+    try{ await api.send('PUT','/api/survey-lines/'+id,{qty:line.qty,mo_unit:line.mo_unit,mat_unit:line.mat_unit}); }
+    catch(e){ toast(e.message,true); }
+  }, 600);
+}
+
+function recalcSurveyTotals(){
+  const s=S.editingSurvey; if(!s) return;
+  let mo=0, mat=0, cost=0;
+  s.lines.forEach(l=>{
+    const q=Number(l.qty||0);
+    mo  += q*Number(l.mo_unit||0);
+    mat += q*Number(l.mat_unit||0);
+    cost+= Number(l.line_total||0);
+  });
+  const marginPct = Number($('se_margin')?.value||s.margin_pct||0);
+  const marginAmt = cost*marginPct/100;
+  s.mo_total=mo; s.mat_total=mat; s.cost=cost; s.margin_pct=marginPct;
+  s.margin_amount=marginAmt; s.sell_price=cost+marginAmt;
+  const set=(id,v)=>{ const e=$(id); if(e) e.textContent=money(v); };
+  set('sv_mo',mo); set('sv_mat',mat); set('sv_cost',cost);
+  set('sv_margin',marginAmt); set('sv_sell',cost+marginAmt);
+}
+
+async function changeMoLevel(level){
+  const s=S.editingSurvey;
+  if(!confirm('Cambiar el nivel de mano de obra recalcula el precio de todas las partidas del catálogo. ¿Continuar?')){
+    const sel=$('se_level'); if(sel) sel.value=s.mo_level; return;
+  }
+  try{
+    S.editingSurvey = await api.send('PUT','/api/surveys/'+s.id,{
+      name:$('se_name').value, client_id:$('se_client').value||null, location:$('se_loc').value,
+      template:$('se_tpl').value, mo_level:level, margin_pct:Number($('se_margin').value||0),
+      notes:$('se_notes').value});
+    renderSurveyEditor(); toast('Precios recalculados a nivel '+MO_LEVELS[level].lbl.toLowerCase()+' ✓');
+  }catch(e){ toast(e.message,true); }
+}
+
+async function saveSurvey(){
+  const s=S.editingSurvey;
+  try{
+    S.editingSurvey = await api.send('PUT','/api/surveys/'+s.id,{
+      name:$('se_name').value, client_id:$('se_client').value||null, location:$('se_loc').value,
+      template:$('se_tpl').value, mo_level:$('se_level').value,
+      margin_pct:Number($('se_margin').value||0), notes:$('se_notes').value});
+    renderSurveyEditor(); toast('Levantamiento guardado ✓');
+  }catch(e){ toast(e.message,true); }
+}
+
+async function addSurveyLine(){
+  await loadStructCatalog();
+  const items = S.structCat.items||[];
+  const byPhase={};
+  items.forEach(i=>{ (byPhase[i.phase]=byPhase[i.phase]||[]).push(i); });
+  openModal(`<h3>Agregar partida al levantamiento</h3>
+    <label class="f"><span>Buscar en el catálogo</span>
+      <input id="asl_search" placeholder="Escribe para filtrar..." oninput="filterAslList(this.value)" autocomplete="off"></label>
+    <div id="aslList" style="max-height:44vh;overflow:auto;display:grid;gap:4px;margin-top:4px">
+      ${(S.structCat.phases||[]).filter(p=>byPhase[p.key]).map(p=>`
+        <div class="asl-group" data-phase="${p.key}">
+          <div style="font-size:10px;text-transform:uppercase;letter-spacing:.14em;color:var(--gold-soft);margin:8px 0 3px">${p.icon} ${esc(p.label)}</div>
+          ${byPhase[p.key].map(i=>`<div class="asl-row mat-item" data-name="${esc((i.name+' '+i.code).toLowerCase())}"
+             style="cursor:pointer" onclick="pickSurveyItem('${i.id}')">
+            <span style="flex:1"><b style="color:var(--text);font-size:13px">${esc(i.name)}</b>
+              <span class="tag" style="margin-left:6px">${esc(i.unit)}</span></span>
+            <span class="mono" style="color:var(--cyan2)">${money(Number(i.mo_mid)+Number(i.material))}</span>
+          </div>`).join('')}
+        </div>`).join('')}
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="addManualSurveyLine()">✎ Escribir una a mano</button>
+      <div style="flex:1"></div>
+      <button class="btn ghost" onclick="closeModal()">Cerrar</button>
+    </div>`);
+  setTimeout(()=>$('asl_search')?.focus(),60);
+}
+function filterAslList(q){
+  q=(q||'').toLowerCase().trim();
+  document.querySelectorAll('#aslList .asl-row').forEach(r=>{
+    r.style.display = !q || r.dataset.name.includes(q) ? '' : 'none';
+  });
+  document.querySelectorAll('#aslList .asl-group').forEach(g=>{
+    const any=[...g.querySelectorAll('.asl-row')].some(r=>r.style.display!=='none');
+    g.style.display = any?'':'none';
+  });
+}
+async function pickSurveyItem(itemId){
+  try{
+    await api.send('POST','/api/surveys/'+S.editingSurvey.id+'/lines',{item_id:itemId, qty:0});
+    S.editingSurvey = await api.get('/api/surveys/'+S.editingSurvey.id);
+    closeModal(); renderSurveyEditor(); toast('Partida agregada ✓');
+  }catch(e){ toast(e.message,true); }
+}
+function addManualSurveyLine(){
+  const phases = S.structCat.phases||[];
+  openModal(`<h3>Partida escrita a mano</h3>
+    <div class="form-grid">
+      <label class="f"><span>Descripción</span><input id="ml_name" placeholder="Ej: Suministro de puerta especial"></label>
+      <label class="f"><span>Fase</span><select id="ml_phase">${phases.map(p=>`<option value="${p.key}">${p.icon} ${esc(p.label)}</option>`).join('')}</select></label>
+      <label class="f"><span>Unidad</span><input id="ml_unit" value="m2" placeholder="m2, ml, und, m3, ft"></label>
+      <label class="f"><span>Cantidad</span><input type="number" step="0.01" min="0" id="ml_qty" value="0"></label>
+      <label class="f"><span>Mano de obra / unidad</span><input type="number" step="0.01" min="0" id="ml_mo" value="0"></label>
+      <label class="f"><span>Material / unidad</span><input type="number" step="0.01" min="0" id="ml_mat" value="0"></label>
+    </div>
+    <div class="modal-actions"><button class="btn ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn primary" onclick="saveManualSurveyLine()">Agregar</button></div>`);
+}
+async function saveManualSurveyLine(){
+  const b={name:$('ml_name').value,phase:$('ml_phase').value,unit:$('ml_unit').value,
+           qty:Number($('ml_qty').value||0),mo_unit:Number($('ml_mo').value||0),mat_unit:Number($('ml_mat').value||0)};
+  if(!b.name.trim()){ toast('Ponle descripción',true); return; }
+  try{
+    await api.send('POST','/api/surveys/'+S.editingSurvey.id+'/lines',b);
+    S.editingSurvey = await api.get('/api/surveys/'+S.editingSurvey.id);
+    closeModal(); renderSurveyEditor(); toast('Partida agregada ✓');
+  }catch(e){ toast(e.message,true); }
+}
+async function delSurveyLine(id){
+  try{ await api.send('DELETE','/api/survey-lines/'+id);
+    S.editingSurvey = await api.get('/api/surveys/'+S.editingSurvey.id); renderSurveyEditor();
+  }catch(e){ toast(e.message,true); }
+}
+
+async function surveyToQuote(){
+  const s=S.editingSurvey;
+  const used = s.lines.filter(l=>Number(l.qty)>0);
+  if(!used.length){ toast('Llena la cantidad de al menos una partida',true); return; }
+  if(!confirm(`Generar una cotización con ${used.length} partida${used.length>1?'s':''}?\n\nCosto de obra: ${money(s.cost)}\nGanancia ${s.margin_pct}%: ${money(s.margin_amount)}\nPrecio de venta: ${money(s.sell_price)}`)) return;
+  try{
+    await saveSurvey();
+    const q = await api.send('POST','/api/surveys/'+s.id+'/to-quote',{});
+    toast('Cotización '+q.number+' creada ✓');
+    S.editing = q; fillEditor(); go('editor');
+  }catch(e){ toast(e.message,true); }
+}
+
+// ============================================================
+// CATÁLOGO DE PARTIDAS ESTRUCTURALES
+// ============================================================
+async function renderStructCatalog(){
+  S.structCat = null; await loadStructCatalog();
+  const q=($('structSearch')?.value||'').toLowerCase();
+  let items=S.structCat.items||[];
+  if(q) items=items.filter(i=>[i.name,i.code,i.phase,i.source].some(f=>String(f||'').toLowerCase().includes(q)));
+  if(!items.length){ $('structCatalogList').innerHTML = emptyBox('Sin resultados',''); return; }
+  const byPhase={};
+  items.forEach(i=>{ (byPhase[i.phase]=byPhase[i.phase]||[]).push(i); });
+  $('structCatalogList').innerHTML = (S.structCat.phases||[]).filter(p=>byPhase[p.key]).map(p=>`
+    <div style="margin-bottom:18px">
+      <h3 class="ttl" style="margin:0 0 8px">${p.icon} ${esc(p.label)} <span class="tag">${byPhase[p.key].length}</span></h3>
+      <div class="tscroll"><table class="tbl"><thead><tr>
+        <th>Código</th><th>Partida</th><th>Unidad</th>
+        <th class="num">M.O. bajo</th><th class="num">M.O. medio</th><th class="num">M.O. alto</th>
+        <th class="num">Material</th><th class="num">Precio medio</th><th>Fuente</th><th></th>
+      </tr></thead><tbody>
+      ${byPhase[p.key].map(i=>`<tr>
+        <td class="mono" style="font-size:11px">${esc(i.code||'')}</td>
+        <td><b style="font-size:13px">${esc(i.name)}</b>${i.notes?`<div style="font-size:10.5px;color:var(--muted)">${esc(i.notes)}</div>`:''}</td>
+        <td style="color:var(--muted)">${esc(i.unit)}</td>
+        <td class="num mono" style="font-size:12px">${i.mo_low?money(i.mo_low):'—'}</td>
+        <td class="num mono" style="font-size:12px;color:var(--text)">${i.mo_mid?money(i.mo_mid):'—'}</td>
+        <td class="num mono" style="font-size:12px">${i.mo_high?money(i.mo_high):'—'}</td>
+        <td class="num mono" style="font-size:12px">${i.material?money(i.material):'—'}</td>
+        <td class="num mono" style="color:var(--cyan2)"><b>${money(Number(i.mo_mid)+Number(i.material))}</b></td>
+        <td><span class="tag">${esc(i.source||'')}</span></td>
+        <td class="num"><button class="btn sm ghost" onclick="editStructItem('${i.id}')">✎</button></td>
+      </tr>`).join('')}
+      </tbody></table></div>
+    </div>`).join('');
+}
+
+function editStructItem(id){
+  const cur = id ? (S.structCat.items||[]).find(i=>i.id===id)
+                 : {code:'',phase:'acabados',name:'',unit:'m2',mo_low:0,mo_mid:0,mo_high:0,material:0,source:'Propio',templates:'rm,ac',notes:''};
+  if(!cur){ toast('Partida no encontrada',true); return; }
+  const phases=S.structCat.phases||[]; const tpls=S.structCat.templates||[];
+  const curTpls=String(cur.templates||'').split(',').map(x=>x.trim());
+  openModal(`<h3>${id?'Editar':'Nueva'} partida del catálogo</h3>
+    <div class="form-grid">
+      <label class="f"><span>Código</span><input id="si_code" value="${esc(cur.code||'')}" placeholder="Se genera solo si lo dejas vacío"></label>
+      <label class="f"><span>Fase</span><select id="si_phase">${phases.map(p=>`<option value="${p.key}" ${cur.phase===p.key?'selected':''}>${p.icon} ${esc(p.label)}</option>`).join('')}</select></label>
+      <label class="f"><span>Unidad</span><input id="si_unit" value="${esc(cur.unit||'m2')}" placeholder="m2, ml, und, m3, ft, lb"></label>
+      <label class="f"><span>Fuente</span><input id="si_source" value="${esc(cur.source||'Propio')}" placeholder="Contraloría, Propio, Mercado"></label>
+    </div>
+    <label class="f"><span>Nombre de la partida</span><input id="si_name" value="${esc(cur.name||'')}"></label>
+    <h4 style="margin:14px 0 8px;font-size:12px;color:var(--cyan2);letter-spacing:.1em;text-transform:uppercase">Mano de obra por nivel</h4>
+    <div class="form-grid">
+      <label class="f"><span>Bajo (destajo)</span><input type="number" step="0.01" min="0" id="si_low" value="${cur.mo_low||0}"></label>
+      <label class="f"><span>Medio (subcontrato)</span><input type="number" step="0.01" min="0" id="si_mid" value="${cur.mo_mid||0}"></label>
+      <label class="f"><span>Alto (difícil)</span><input type="number" step="0.01" min="0" id="si_high" value="${cur.mo_high||0}"></label>
+      <label class="f"><span>Material por unidad</span><input type="number" step="0.01" min="0" id="si_mat" value="${cur.material||0}"></label>
+    </div>
+    <label class="f"><span>Aparece en estos tipos de obra</span>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px">
+        ${tpls.map(t=>`<label class="switch"><input type="checkbox" class="si-tpl" value="${t.key}" ${curTpls.includes(t.key)?'checked':''}> ${esc(t.label)}</label>`).join('')}
+      </div></label>
+    <label class="f"><span>Notas</span><textarea id="si_notes" rows="2">${esc(cur.notes||'')}</textarea></label>
+    <div class="modal-actions">
+      ${id?`<button class="btn ghost" style="color:#e55;border-color:#e55" onclick="delStructItem('${id}')">🗑 Eliminar</button><div style="flex:1"></div>`:''}
+      <button class="btn ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn primary" onclick="saveStructItem('${id||''}')">Guardar</button>
+    </div>`);
+}
+async function saveStructItem(id){
+  const tpls=[...document.querySelectorAll('.si-tpl:checked')].map(c=>c.value).join(',');
+  const b={code:$('si_code').value,phase:$('si_phase').value,name:$('si_name').value,
+           unit:$('si_unit').value,source:$('si_source').value,templates:tpls,
+           mo_low:Number($('si_low').value||0),mo_mid:Number($('si_mid').value||0),
+           mo_high:Number($('si_high').value||0),material:Number($('si_mat').value||0),
+           notes:$('si_notes').value,active:1};
+  if(!b.name.trim()){ toast('Ponle nombre a la partida',true); return; }
+  try{
+    if(id) await api.send('PUT','/api/structural/catalog/'+id,b);
+    else await api.send('POST','/api/structural/catalog',b);
+    closeModal(); S.structCat=null; toast('Partida guardada ✓'); renderStructCatalog();
+  }catch(e){ toast(e.message,true); }
+}
+async function delStructItem(id){
+  if(!confirm('¿Eliminar esta partida del catálogo? Los levantamientos que ya la usan no se ven afectados.')) return;
+  try{ await api.send('DELETE','/api/structural/catalog/'+id); closeModal();
+    S.structCat=null; renderStructCatalog(); toast('Partida eliminada');
+  }catch(e){ toast(e.message,true); }
 }
 
 // ============================================================
