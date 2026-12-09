@@ -53,6 +53,20 @@
   --lift:0 1px 2px rgba(26,26,24,.05), 0 1px 1px rgba(26,26,24,.03);
   --lift-2:0 4px 14px rgba(26,26,24,.08), 0 1px 3px rgba(26,26,24,.05);
 
+  /* Piezas que cambian con el tema */
+  --on-accent:#fdfcfa;                 /* texto sobre laton/verde */
+  --scrim:rgba(26,26,24,.38);          /* velo de modales */
+  --scrim-drawer:rgba(26,26,24,.34);
+  --topbar-bg:rgba(255,255,255,.90);
+  --float-bg:rgba(255,255,255,.92);    /* pastillas sobre el lienzo CAD */
+  --toast-bg:#1a1a18;
+  --toast-fg:#fdfcfa;
+  --grid:rgba(26,26,24,.07);           /* reticula del lienzo CAD */
+  --grid-major:rgba(26,26,24,.14);
+  --cube:linear-gradient(145deg,#ffffff,#eceae4);
+  --hud:.55;                           /* opacidad del marco HUD */
+  --modal-shadow:0 16px 48px rgba(26,26,24,.18);
+
   --radius:6px;
   --radius-lg:9px;
   --radius-sm:4px;
@@ -84,6 +98,107 @@
   --accent:var(--brass);
   --surface2:var(--surface-2);
 }
+
+/* ============================================================
+   TEMA OSCURO — carbon azulado. Las tarjetas suben de tono lo
+   suficiente para separarse del lienzo (el fallo del oscuro
+   anterior era que casi no se distinguian).
+   Los alias de compatibilidad se resuelven al usarse, asi que
+   basta redefinir los tokens base.
+   ============================================================ */
+:root[data-theme="dark"]{
+  /* Superficies: 16 puntos de salto entre lienzo y tarjeta */
+  --ink:#0a0c0f;
+  --bg:#06070a;
+  --bg2:#222830;
+  --surface:#222830;
+  --surface-2:#2b313a;
+  --surface-3:#353c46;
+
+  --line:rgba(255,255,255,.10);
+  --line-2:rgba(255,255,255,.19);
+  --line-brass:rgba(201,166,92,.34);
+
+  --text:#eceae5;
+  --text-2:#b9b5ad;
+  --muted:#938f87;
+  --muted-2:#7a766d;
+
+  --brass:#c9a65c;
+  --brass-soft:#dcc48c;
+  --brass-dim:rgba(201,166,92,.13);
+
+  --steel:#8fb0cc;
+  --steel-dim:rgba(143,176,204,.13);
+
+  --ok:#6aae82;
+  --ok-dim:rgba(106,174,130,.14);
+  --warn:#d2a257;
+  --warn-dim:rgba(210,162,87,.14);
+  --danger:#d4727c;
+  --danger-dim:rgba(212,114,124,.14);
+
+  /* En oscuro la sombra no se ve: la elevacion la da un filo claro arriba */
+  --lift:0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.045);
+  --lift-2:0 10px 32px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.055);
+
+  /* El laton es claro aqui, asi que encima va tinta oscura */
+  --on-accent:#14110a;
+  --scrim:rgba(0,0,0,.66);
+  --scrim-drawer:rgba(0,0,0,.6);
+  --topbar-bg:rgba(11,13,16,.90);
+  --float-bg:rgba(13,16,20,.92);
+  --toast-bg:#2d333c;
+  --toast-fg:#eceae5;
+  --grid:rgba(255,255,255,.055);
+  --grid-major:rgba(255,255,255,.11);
+  --cube:linear-gradient(145deg,#232830,#15181d);
+  --hud:.6;
+  --modal-shadow:0 20px 56px rgba(0,0,0,.6);
+
+  /* Reticula de planos en negativo */
+  --blueprint:rgba(143,176,204,.05);
+  --blueprint-fine:rgba(143,176,204,.024);
+}
+
+/* Si el sistema pide oscuro y el usuario no ha elegido, se aplica igual */
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --ink:#0a0c0f; --bg:#06070a; --bg2:#222830;
+    --surface:#222830; --surface-2:#2b313a; --surface-3:#353c46;
+    --line:rgba(255,255,255,.10); --line-2:rgba(255,255,255,.19);
+    --line-brass:rgba(201,166,92,.34);
+    --text:#eceae5; --text-2:#b9b5ad; --muted:#938f87; --muted-2:#7a766d;
+    --brass:#c9a65c; --brass-soft:#dcc48c; --brass-dim:rgba(201,166,92,.13);
+    --steel:#8fb0cc; --steel-dim:rgba(143,176,204,.13);
+    --ok:#6aae82; --ok-dim:rgba(106,174,130,.14);
+    --warn:#d2a257; --warn-dim:rgba(210,162,87,.14);
+    --danger:#d4727c; --danger-dim:rgba(212,114,124,.14);
+    --lift:0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.045);
+    --lift-2:0 10px 32px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.055);
+    --on-accent:#14110a; --scrim:rgba(0,0,0,.66); --scrim-drawer:rgba(0,0,0,.6);
+    --topbar-bg:rgba(11,13,16,.90); --float-bg:rgba(13,16,20,.92);
+    --toast-bg:#2d333c; --toast-fg:#eceae5;
+    --grid:rgba(255,255,255,.055); --grid-major:rgba(255,255,255,.11);
+    --cube:linear-gradient(145deg,#232830,#15181d);
+    --hud:.6; --modal-shadow:0 20px 56px rgba(0,0,0,.6);
+    --blueprint:rgba(143,176,204,.05); --blueprint-fine:rgba(143,176,204,.024);
+  }
+}
+
+/* Fotografias y documentos impresos siguen sobre blanco en ambos temas */
+:root[data-theme="dark"] .lb-inner img{background:#fff}
+
+/* El icono del interruptor muestra el tema al que se cambiaria */
+#themeToggle .ic-sun{display:none}
+#themeToggle .ic-moon{display:block}
+:root[data-theme="dark"] #themeToggle .ic-sun{display:block}
+:root[data-theme="dark"] #themeToggle .ic-moon{display:none}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) #themeToggle .ic-sun{display:block}
+  :root:not([data-theme="light"]) #themeToggle .ic-moon{display:none}
+}
+
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{
@@ -111,7 +226,7 @@ header.topbar{
   position:sticky;top:0;z-index:40;
   display:flex;align-items:center;gap:16px;
   padding:0 20px;height:58px;
-  background:rgba(255,255,255,.90);
+  background:var(--topbar-bg);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   border-bottom:1px solid var(--line);
 }
@@ -169,7 +284,7 @@ header.topbar{
 
 /* === Menú lateral === */
 .drawer-overlay{
-  position:fixed;inset:0;z-index:90;background:rgba(26,26,24,.34);
+  position:fixed;inset:0;z-index:90;background:var(--scrim-drawer);
   opacity:0;pointer-events:none;transition:opacity .2s;
 }
 .drawer-overlay.open{opacity:1;pointer-events:auto}
@@ -418,13 +533,13 @@ main{max-width:1200px;margin:0 auto;padding:24px 20px 72px}
 .btn:hover{border-color:var(--line-2);color:var(--text);background:var(--surface-2)}
 .btn svg{color:currentColor}
 .btn.primary{
-  border-color:var(--brass);background:var(--brass);color:#fdfcfa;font-weight:600;
+  border-color:var(--brass);background:var(--brass);color:var(--on-accent);font-weight:600;
 }
-.btn.primary:hover{background:var(--brass-soft);border-color:var(--brass-soft);color:#fdfcfa}
-.btn.accent{border-color:var(--brass);background:var(--brass);color:#fdfcfa;font-weight:600}
-.btn.accent:hover{background:var(--brass-soft);border-color:var(--brass-soft);color:#fdfcfa}
-.btn.green{border-color:var(--ok);background:var(--ok);color:#fdfcfa;font-weight:600}
-.btn.green:hover{filter:brightness(1.08);color:#fdfcfa}
+.btn.primary:hover{background:var(--brass-soft);border-color:var(--brass-soft);color:var(--on-accent)}
+.btn.accent{border-color:var(--brass);background:var(--brass);color:var(--on-accent);font-weight:600}
+.btn.accent:hover{background:var(--brass-soft);border-color:var(--brass-soft);color:var(--on-accent)}
+.btn.green{border-color:var(--ok);background:var(--ok);color:var(--on-accent);font-weight:600}
+.btn.green:hover{filter:brightness(1.08);color:var(--on-accent)}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
 .btn.ghost:hover{background:var(--surface-2);border-color:var(--line);color:var(--text)}
 .btn.sm{padding:5px 10px;font-size:12px}
@@ -626,17 +741,17 @@ select{appearance:none;
 .empty .big svg{width:32px;height:32px}
 #toast{
   position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(140%);z-index:200;
-  background:var(--text);color:#fdfcfa;border:none;padding:11px 18px;
+  background:var(--toast-bg);color:var(--toast-fg);border:none;padding:11px 18px;
   border-radius:var(--radius);box-shadow:var(--lift-2);
   transition:transform .25s;font-weight:500;font-size:13px;
 }
 #toast.show{transform:translateX(-50%) translateY(0)}
-#toast.err{background:var(--danger);color:#fdfcfa}
-.overlay{position:fixed;inset:0;background:rgba(26,26,24,.38);backdrop-filter:blur(3px);
+#toast.err{background:var(--danger);color:var(--on-accent)}
+.overlay{position:fixed;inset:0;background:var(--scrim);backdrop-filter:blur(3px);
   z-index:60;display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
 .overlay.show{display:flex}
 .modal{width:100%;max-width:540px;background:var(--bg2);border:1px solid var(--line-2);
-  border-radius:var(--radius-lg);padding:22px;box-shadow:0 16px 48px rgba(26,26,24,.18)}
+  border-radius:var(--radius-lg);padding:22px;box-shadow:var(--modal-shadow)}
 .modal h2,.modal h3{margin:0 0 16px;font-size:16px;font-weight:600;letter-spacing:-.01em}
 .modal-actions{display:flex;gap:9px;justify-content:flex-end;margin-top:8px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
@@ -658,7 +773,7 @@ select{appearance:none;
 /* ---------- FAB cotización ---------- */
 #quoteFab{
   position:fixed;right:20px;bottom:20px;z-index:70;align-items:center;gap:8px;
-  border:1px solid var(--brass);color:#fdfcfa;font-weight:600;font-size:13px;
+  border:1px solid var(--brass);color:var(--on-accent);font-weight:600;font-size:13px;
   padding:11px 18px;border-radius:999px;cursor:pointer;background:var(--brass);
   box-shadow:var(--lift-2);
 }
@@ -676,15 +791,15 @@ select{appearance:none;
   border:1px solid var(--line);color:var(--muted);padding:7px 10px;border-radius:var(--radius-sm);
   cursor:pointer;font-weight:500;font-size:12.5px;transition:.14s;font-family:inherit}
 .tool:hover{color:var(--text);border-color:var(--line-2);background:var(--surface-2)}
-.tool.on{color:#fdfcfa;border-color:var(--brass);background:var(--brass);font-weight:600}
+.tool.on{color:var(--on-accent);border-color:var(--brass);background:var(--brass);font-weight:600}
 .tool.ghost{background:transparent;border-color:transparent}
 .plan-stage{position:relative;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line)}
 #planSvg{width:100%;aspect-ratio:1200/760;height:auto;display:block;touch-action:none;
   cursor:crosshair;background:var(--ink)}
 #planSvg.mode-select{cursor:default}
 #planSvg.mode-pan{cursor:grab}
-.grid-line{stroke:rgba(26,26,24,.07)}
-.grid-line.major{stroke:rgba(26,26,24,.14)}
+.grid-line{stroke:var(--grid)}
+.grid-line.major{stroke:var(--grid-major)}
 .room-poly{stroke-linejoin:round;cursor:move}
 .room-poly.sel{stroke-width:2.5}
 .edge-hit{stroke:transparent;fill:none;cursor:pointer}
@@ -704,11 +819,11 @@ select{appearance:none;
 .calib-line{stroke:var(--brass);stroke-dasharray:5 4}
 .calib-pt{fill:var(--brass);stroke:var(--text)}
 .plan-hud{position:absolute;left:12px;bottom:12px;display:flex;gap:7px;pointer-events:none}
-.plan-hud .pill{background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:999px;
+.plan-hud .pill{background:var(--float-bg);border:1px solid var(--line);border-radius:999px;
   padding:4px 11px;font-size:11.5px;color:var(--text-2)}
 .zoom-ctrls{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:5px}
 .zoom-ctrls button{width:32px;height:32px;border-radius:var(--radius-sm);
-  background:rgba(255,255,255,.92);border:1px solid var(--line);color:var(--text-2);
+  background:var(--float-bg);border:1px solid var(--line);color:var(--text-2);
   cursor:pointer;font-size:16px;font-weight:600;display:grid;place-items:center;transition:.14s}
 .zoom-ctrls button:hover{border-color:var(--line-2);color:var(--text)}
 .plan-hint{font-size:11.5px;color:var(--muted);background:var(--surface-2);
@@ -764,7 +879,7 @@ select{appearance:none;
   padding:16px 14px;background:var(--surface);text-align:center}
 .niv.rec{border-color:var(--line-brass);background:var(--brass-dim)}
 .niv-tag{position:absolute;top:-9px;left:50%;transform:translateX(-50%);
-  background:var(--brass);color:#fdfcfa;font-size:9px;font-weight:700;
+  background:var(--brass);color:var(--on-accent);font-size:9px;font-weight:700;
   padding:2px 9px;border-radius:999px;letter-spacing:.1em;text-transform:uppercase}
 .niv-n{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.14em;font-weight:600}
 .niv-p{font-size:22px;font-weight:600;margin:6px 0 8px;color:var(--text);
@@ -924,7 +1039,7 @@ body::before{
   font-family:var(--font-mono);font-weight:500;
 }
 .brand .cube,.drawer-head .cube,.login-brand .cube{
-  background:linear-gradient(145deg,#ffffff,#eceae4);
+  background:var(--cube);
   border-color:var(--line-2);
 }
 .brand:hover .cube{border-color:var(--brass)}
@@ -994,7 +1109,7 @@ body::before{
     var(--b) 100% 0/1px 13px no-repeat,   var(--b) 100% 0/13px 1px no-repeat,
     var(--b) 0 100%/1px 13px no-repeat,   var(--b) 0 100%/13px 1px no-repeat,
     var(--b) 100% 100%/1px 13px no-repeat,var(--b) 100% 100%/13px 1px no-repeat;
-  opacity:.55;
+  opacity:var(--hud);
 }
 .hero{border-color:var(--line-2)}
 
@@ -1022,8 +1137,8 @@ header.topbar::after{
 /* --- Lienzo CAD: papel de planos mas marcado --- */
 #planSvg{
   background:
-    linear-gradient(rgba(77,111,143,.07) 1px,transparent 1px) 0 0/40px 40px,
-    linear-gradient(90deg,rgba(77,111,143,.07) 1px,transparent 1px) 0 0/40px 40px,
+    linear-gradient(var(--grid) 1px,transparent 1px) 0 0/40px 40px,
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/40px 40px,
     var(--ink);
 }
 
@@ -1032,6 +1147,16 @@ header.topbar::after{
 .login-foot{font-family:var(--font-mono)}
 
 </style>
+<script>
+/* Se ejecuta antes de pintar: evita el destello del tema equivocado.
+   Sin eleccion guardada no se fija nada y manda prefers-color-scheme. */
+(function(){
+  try{
+    var t=localStorage.getItem('theme');
+    if(t==='dark'||t==='light') document.documentElement.setAttribute('data-theme',t);
+  }catch(e){}
+})();
+</script>
 </head>
 <body>
 
@@ -1068,6 +1193,8 @@ header.topbar::after{
 <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3.5 2"/></symbol>
 <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
 <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.5 13.5 13 21a2 2 0 0 1-2.8 0l-7.2-7.2A2 2 0 0 1 2.4 12l.6-7a2 2 0 0 1 1.9-1.9l7-.6a2 2 0 0 1 1.5.6l7.1 7.1a2 2 0 0 1 0 2.8z"/><circle cx="8" cy="8" r="1.4"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
 <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h3M13 7h3M8 11h3M13 11h3M8 15h3M13 15h3"/><path d="M10 21v-3h4v3"/></symbol>
 </defs></svg>
 
@@ -1127,6 +1254,10 @@ header.topbar::after{
   <nav class="tabs" id="tabs"></nav>
   <div class="topbar-right">
     <button class="tb-btn" onclick="go('dash')" title="Inicio"><svg class="ic"><use href="#i-home"/></svg></button> <button class="tb-btn" onclick="openQuickSearch()" title="Buscar"><svg class="ic"><use href="#i-search"/></svg></button>
+    <button class="tb-btn" id="themeToggle" onclick="toggleTheme()" title="Cambiar tema" aria-label="Cambiar entre tema claro y oscuro">
+      <svg class="ic ic-moon"><use href="#i-moon"/></svg>
+      <svg class="ic ic-sun"><use href="#i-sun"/></svg>
+    </button>
     <button class="tb-user" onclick="showUsersPanel()" title="Mi cuenta">
       <span class="av" id="userAvatar">··</span>
       <span class="nm" id="userBadge">—</span>
@@ -1772,6 +1903,41 @@ function updateUserBadge(){
   const av=document.getElementById('userAvatar');
   if(av) av.textContent=nm.split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'··';
 }
+
+// ============================================================
+// Tema claro / oscuro
+// ============================================================
+function systemPrefersDark(){
+  try{ return window.matchMedia('(prefers-color-scheme: dark)').matches; }
+  catch(e){ return false; }
+}
+// Tema efectivo: lo elegido, o lo que pida el sistema
+function currentTheme(){
+  const set=document.documentElement.getAttribute('data-theme');
+  if(set==='dark'||set==='light') return set;
+  return systemPrefersDark() ? 'dark' : 'light';
+}
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme',t);
+  try{ localStorage.setItem('theme',t); }catch(e){}
+  const btn=document.getElementById('themeToggle');
+  if(btn) btn.title = t==='dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+}
+function toggleTheme(){
+  const next = currentTheme()==='dark' ? 'light' : 'dark';
+  applyTheme(next);
+  toast(next==='dark' ? 'Tema oscuro' : 'Tema claro');
+}
+// Si no hay eleccion guardada, seguir al sistema cuando cambie
+try{
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
+    let saved=null; try{ saved=localStorage.getItem('theme'); }catch(e){}
+    if(saved!=='dark'&&saved!=='light'){
+      const btn=document.getElementById('themeToggle');
+      if(btn) btn.title = systemPrefersDark() ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+    }
+  });
+}catch(e){}
 
 function openQuickSearch(){
   go('dash');
