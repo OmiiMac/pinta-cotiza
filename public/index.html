@@ -6,7 +6,7 @@
 <title>MESHIPPING // TERMINAL — Sistema Empresarial</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=Orbitron:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* ============================================================
    MESHIPPING // TERMINAL — Sistema de diseño corporativo
@@ -891,6 +891,146 @@ select{appearance:none;
   .lg-mo{min-width:56px}
   .stat .v{font-size:19px}
 }
+
+/* ============================================================
+   CAPA RETROFUTURISTA — instrumento tecnico sobre papel de planos
+   El caracter viene de la tipografia, la reticula y los marcos HUD,
+   no de resplandores. Todo mantiene el contraste AA.
+   ============================================================ */
+:root{
+  --font-display:'Space Grotesk','Inter',sans-serif;  /* titulos geometricos */
+  --font-inst:'Orbitron','Space Grotesk',sans-serif;  /* lectura de instrumento */
+  --font-mono:'JetBrains Mono',ui-monospace,monospace;/* codigos y datos */
+  --blueprint:rgba(77,111,143,.055);
+  --blueprint-fine:rgba(77,111,143,.03);
+}
+
+/* --- Papel de planos: reticula de dibujo tecnico --- */
+body::before{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background-image:
+    linear-gradient(var(--blueprint) 1px,transparent 1px),
+    linear-gradient(90deg,var(--blueprint) 1px,transparent 1px),
+    linear-gradient(var(--blueprint-fine) 1px,transparent 1px),
+    linear-gradient(90deg,var(--blueprint-fine) 1px,transparent 1px);
+  background-size:96px 96px,96px 96px,16px 16px,16px 16px;
+}
+
+/* --- Marca: voz del logo --- */
+.brand .wm b,.drawer-head .wm b,.login-brand b{
+  font-family:var(--font-inst);font-weight:700;letter-spacing:.17em;
+}
+.brand .wm span,.drawer-head .wm span,.login-brand span{
+  font-family:var(--font-mono);font-weight:500;
+}
+.brand .cube,.drawer-head .cube,.login-brand .cube{
+  background:linear-gradient(145deg,#ffffff,#eceae4);
+  border-color:var(--line-2);
+}
+.brand:hover .cube{border-color:var(--brass)}
+
+/* --- Titulos geometricos --- */
+.page-head h1,.hero h1,.modal h2,.modal h3,.login-box h2{
+  font-family:var(--font-display);letter-spacing:-.005em;
+}
+.ttl{font-family:var(--font-display);letter-spacing:.005em}
+
+/* Guion tecnico antes del titulo de panel */
+.ttl::before{
+  content:"";width:2px;height:12px;background:var(--brass);
+  flex:none;border-radius:1px;margin-right:2px;
+}
+.ttl svg{margin-left:-1px}
+.ttl:has(svg)::before{display:none}  /* el icono ya estructura */
+
+/* Barra de acento en el titulo de pagina */
+.page-head h1{position:relative;padding-left:14px}
+.page-head h1::before{
+  content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:3px;height:72%;border-radius:1px;
+  background:linear-gradient(180deg,var(--brass),var(--steel));
+}
+
+/* --- Etiquetas de seccion con sintaxis de terminal --- */
+.sec-label::before,.drawer-label::before{
+  content:"// ";color:var(--brass);font-family:var(--font-mono);
+}
+.sec-label,.drawer-label{font-family:var(--font-mono);font-weight:500}
+
+/* --- Lecturas de instrumento: cifras --- */
+.hero .clock .t{
+  font-family:var(--font-inst);font-weight:600;
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.kpi .v,.stat .v,.totals .row.grand b,.niv-p,.plan-total{
+  font-family:var(--font-display);font-weight:600;
+  font-variant-numeric:tabular-nums;letter-spacing:-.01em;
+}
+.hero .clock{position:relative;padding-top:13px}
+.hero .clock::before{
+  content:"// TIEMPO LOCAL";position:absolute;top:0;right:0;
+  font-family:var(--font-mono);font-size:8.5px;font-weight:500;
+  letter-spacing:.22em;color:var(--brass);
+}
+@media(max-width:720px){ .hero .clock::before{right:auto;left:0} }
+
+/* --- Datos tabulares y codigos: capa monoespaciada --- */
+.mono,.tbl .num,.pc-num,.a-amt,.pm,.lg-n,.lg-mo,.cal-day .dn,
+.badge,.tag,.cc b,.lc b,.plan-hud .pill,.subtab .cnt{
+  font-family:var(--font-mono);font-variant-numeric:tabular-nums;
+}
+.badge,.tag{letter-spacing:.08em;font-weight:500}
+.stat .k,.stat .l,.kpi .k,label.f > span,.tbl th,.bar-label,.niv-n,.cc span,.lc span{
+  font-family:var(--font-mono);font-weight:500;
+}
+
+/* --- Marco HUD: cuatro esquinas en laton, un pixel --- */
+.framed{position:relative}
+.framed::after{
+  content:"";position:absolute;inset:-1px;pointer-events:none;z-index:2;
+  --b:linear-gradient(var(--brass),var(--brass));
+  background:
+    var(--b) 0 0/1px 13px no-repeat,      var(--b) 0 0/13px 1px no-repeat,
+    var(--b) 100% 0/1px 13px no-repeat,   var(--b) 100% 0/13px 1px no-repeat,
+    var(--b) 0 100%/1px 13px no-repeat,   var(--b) 0 100%/13px 1px no-repeat,
+    var(--b) 100% 100%/1px 13px no-repeat,var(--b) 100% 100%/13px 1px no-repeat;
+  opacity:.55;
+}
+.hero{border-color:var(--line-2)}
+
+/* --- Filete tecnico bajo la barra superior --- */
+header.topbar{position:sticky}
+header.topbar::after{
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,var(--brass),rgba(138,109,53,.35) 18%,transparent 46%);
+  opacity:.8;
+}
+
+/* --- Indicador en vivo: anillo, no resplandor --- */
+.hero .live-dot{
+  width:6px;height:6px;background:var(--ok);
+  box-shadow:0 0 0 2px rgba(63,125,84,.2);
+}
+
+/* --- Pestañas internas con tipografia tecnica --- */
+.subtab{font-family:var(--font-display);letter-spacing:.01em}
+
+/* --- Menu lateral: numeracion de instrumento --- */
+.drawer-item{font-family:var(--font-display)}
+.drawer-foot{font-family:var(--font-mono)}
+
+/* --- Lienzo CAD: papel de planos mas marcado --- */
+#planSvg{
+  background:
+    linear-gradient(rgba(77,111,143,.07) 1px,transparent 1px) 0 0/40px 40px,
+    linear-gradient(90deg,rgba(77,111,143,.07) 1px,transparent 1px) 0 0/40px 40px,
+    var(--ink);
+}
+
+/* --- Acceso: encuadre de instrumento --- */
+.login-box{border-color:var(--line-2)}
+.login-foot{font-family:var(--font-mono)}
+
 </style>
 </head>
 <body>
@@ -949,7 +1089,7 @@ select{appearance:none;
       <b>MESHIPPING</b>
       <span>// TERMINAL</span>
     </div>
-    <div class="login-box">
+    <div class="login-box framed">
       <h2>Acceso al sistema</h2>
       <div id="loginError" class="login-err"></div>
       <label for="loginUser">Usuario</label>
@@ -1025,7 +1165,7 @@ select{appearance:none;
   <section class="view active" id="view-dash">
 
     <!-- Encabezado: saludo, reloj, accesos -->
-    <div class="hero reveal">
+    <div class="hero reveal framed">
       <div class="hero-inner">
         <div id="dashHello" style="flex:1 1 auto;min-width:180px"></div>
         <div class="clock">
@@ -1048,7 +1188,7 @@ select{appearance:none;
     </div>
 
     <!-- Resumen unificado: cartera + operación -->
-    <div class="panel reveal" style="animation-delay:.08s">
+    <div class="panel reveal framed" style="animation-delay:.08s">
       <div class="ph"><h3 class="ttl"><svg class="ic sm"><use href="#i-chart"/></svg>Resumen general</h3></div>
       <div class="sec-label">Cartera comercial</div>
       <div class="grid stats" id="statCards" style="margin-bottom:18px"></div>
