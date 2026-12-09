@@ -507,8 +507,20 @@ function verifyPassword(password, hash, salt) {
   return crypto.timingSafeEqual(Buffer.from(result, 'hex'), Buffer.from(hash, 'hex'));
 }
 
-// Crear usuario admin por defecto si no existe ninguno
-(function seedAdmin() {
+// Asegura que las tablas de auth existen y el admin está creado.
+// Se ejecuta al arrancar Y de nuevo al primer request (Railway monta el volumen
+// DESPUÉS de que el proceso arranca, así que la DB puede cambiar bajo nuestros pies).
+function ensureAuth() {
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, salt TEXT NOT NULL,
+      name TEXT, email TEXT, role TEXT DEFAULT 'admin', active INTEGER DEFAULT 1,
+      created_at TEXT, updated_at TEXT
+    )`);
+    db.exec(`CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT, expires_at TEXT
+    )`);
+  } catch(e) { /* tablas ya existen */ }
   const count = db.prepare('SELECT COUNT(*) n FROM users').get().n;
   if (count === 0) {
     const { hash, salt } = hashPassword('Omarsito92.');
@@ -524,7 +536,18 @@ function verifyPassword(password, hash, salt) {
       db.prepare('UPDATE users SET hash=?, salt=?, updated_at=? WHERE id=?').run(hash, salt, now(), adm.id);
     }
   }
-})();
+}
+ensureAuth();
+
+// Re-check auth tables al primer request (por si Railway montó el volumen tarde)
+let _authChecked = false;
+app.use((req, res, next) => {
+  if (!_authChecked) {
+    _authChecked = true;
+    try { ensureAuth(); } catch(e) { console.error('ensureAuth re-check:', e.message); }
+  }
+  next();
+});
 
 // Limpiar sesiones expiradas al arrancar
 db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now());
