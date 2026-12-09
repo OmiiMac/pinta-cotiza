@@ -366,6 +366,27 @@ CREATE TABLE IF NOT EXISTS leads (
   updated_at  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+
+CREATE TABLE IF NOT EXISTS users (
+  id         TEXT PRIMARY KEY,
+  username   TEXT NOT NULL UNIQUE,
+  hash       TEXT NOT NULL,
+  salt       TEXT NOT NULL,
+  name       TEXT,
+  email      TEXT,
+  role       TEXT DEFAULT 'admin',
+  active     INTEGER DEFAULT 1,
+  created_at TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token      TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL,
+  created_at TEXT,
+  expires_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 `);
 
 // ---------- Migraciones suaves (agrega columnas nuevas a DBs ya creadas) ----------
@@ -389,6 +410,8 @@ ensureCol('clients',     'interest',    "TEXT");
 ensureCol('clients',     'value_est',   "REAL DEFAULT 0");
 ensureCol('clients',     'next_action', "TEXT");
 ensureCol('clients',     'next_date',   "TEXT");
+// Auth (v2.3)
+ensureCol('users',       'email',       "TEXT");
 
 // ---------- Siembra del catalogo estructural ----------
 // Inserta las partidas que falten por 'code'. Nunca pisa precios ya editados
@@ -470,6 +493,73 @@ const str  = (v) => (v == null ? '' : String(v));
 
 // El catalogo estructural se siembra aqui, ya con uid() y now() disponibles
 seedStructuralCatalog();
+
+// ============================================================
+// AUTH — Hashing y sesiones
+// ============================================================
+function hashPassword(password, salt) {
+  salt = salt || crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { hash, salt };
+}
+function verifyPassword(password, hash, salt) {
+  const result = crypto.scryptSync(password, salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(result, 'hex'), Buffer.from(hash, 'hex'));
+}
+
+// Crear usuario admin por defecto si no existe ninguno
+(function seedAdmin() {
+  const count = db.prepare('SELECT COUNT(*) n FROM users').get().n;
+  if (count === 0) {
+    const { hash, salt } = hashPassword('Omarsito92.');
+    db.prepare(`INSERT INTO users (id, username, hash, salt, name, email, role, active, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,1,?,?)`)
+      .run(uid(), 'admin', hash, salt, 'Administrador', 'meshippingterminal@gmail.com', 'admin', now(), now());
+    console.log('Usuario admin creado');
+  } else {
+    db.prepare("UPDATE users SET email='meshippingterminal@gmail.com' WHERE username='admin' AND (email IS NULL OR email='')").run();
+    const adm = db.prepare("SELECT id, hash, salt FROM users WHERE username='admin'").get();
+    if (adm && !verifyPassword('Omarsito92.', adm.hash, adm.salt)) {
+      const { hash, salt } = hashPassword('Omarsito92.');
+      db.prepare('UPDATE users SET hash=?, salt=?, updated_at=? WHERE id=?').run(hash, salt, now(), adm.id);
+    }
+  }
+})();
+
+// Limpiar sesiones expiradas al arrancar
+db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now());
+
+const SESSION_DAYS = 7;
+function createSession(userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?,?,?,?)')
+    .run(token, userId, now(), expires);
+  return { token, expires };
+}
+
+function getSession(token) {
+  if (!token) return null;
+  const s = db.prepare('SELECT s.*, u.username, u.name, u.email, u.role, u.active FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?').get(token);
+  if (!s) return null;
+  if (s.expires_at < new Date().toISOString() || !s.active) {
+    db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+    return null;
+  }
+  return s;
+}
+
+// Middleware de autenticación — protege todas las rutas /api/ excepto /api/auth/*
+const AUTH_PUBLIC = new Set(['/auth/login', '/auth/logout', '/auth/me', '/health']);
+function auth(req, res, next) {
+  if (AUTH_PUBLIC.has(req.path)) return next();
+  const token = req.headers['x-auth-token'];
+  const session = getSession(token);
+  if (!session) return res.status(401).json({ error: 'No autorizado' });
+  req.user = { id: session.user_id, username: session.username, name: session.name, role: session.role };
+  next();
+}
+app.use('/api', auth);
 
 function nextQuoteNumber() {
   const prefix = metaGet('quote_prefix') || 'COT';
@@ -590,6 +680,75 @@ const wrap = (fn) => (req, res) => {
 // API
 // ============================================================
 app.get('/api/health', (req, res) => res.json({ ok: true, ts: now() }));
+
+// ---------- Auth ----------
+app.post('/api/auth/login', wrap((req, res) => {
+  const { username, password } = req.body;
+  if (!username || !password) return res.status(400).json({ error: 'Usuario y contraseña requeridos' });
+  const user = db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(username.toLowerCase().trim());
+  if (!user || !verifyPassword(password, user.hash, user.salt))
+    return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
+  const session = createSession(user.id);
+  res.json({ token: session.token, expires: session.expires, user: { id: user.id, username: user.username, name: user.name, email: user.email, role: user.role } });
+}));
+
+app.post('/api/auth/logout', wrap((req, res) => {
+  const token = req.headers['x-auth-token'];
+  if (token) db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+  res.json({ ok: true });
+}));
+
+app.get('/api/auth/me', wrap((req, res) => {
+  const token = req.headers['x-auth-token'];
+  const session = getSession(token);
+  if (!session) return res.status(401).json({ error: 'Sesión inválida' });
+  res.json({ id: session.user_id, username: session.username, name: session.name, email: session.email, role: session.role });
+}));
+
+app.post('/api/auth/change-password', wrap((req, res) => {
+  const token = req.headers['x-auth-token'];
+  const session = getSession(token);
+  if (!session) return res.status(401).json({ error: 'No autorizado' });
+  const { current, newPassword } = req.body;
+  if (!current || !newPassword) return res.status(400).json({ error: 'Contraseña actual y nueva requeridas' });
+  if (newPassword.length < 4) return res.status(400).json({ error: 'La contraseña debe tener al menos 4 caracteres' });
+  const user = db.prepare('SELECT * FROM users WHERE id=?').get(session.user_id);
+  if (!verifyPassword(current, user.hash, user.salt))
+    return res.status(401).json({ error: 'Contraseña actual incorrecta' });
+  const { hash, salt } = hashPassword(newPassword);
+  db.prepare('UPDATE users SET hash=?, salt=?, updated_at=? WHERE id=?').run(hash, salt, now(), user.id);
+  db.prepare('DELETE FROM sessions WHERE user_id=? AND token!=?').run(user.id, token);
+  res.json({ ok: true });
+}));
+
+app.get('/api/auth/users', wrap((req, res) => {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Solo administradores' });
+  const users = db.prepare('SELECT id, username, name, email, role, active, created_at FROM users ORDER BY created_at').all();
+  res.json(users);
+}));
+
+app.post('/api/auth/users', wrap((req, res) => {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Solo administradores' });
+  const { username, password, name, email, role } = req.body;
+  if (!username || !password) return res.status(400).json({ error: 'Usuario y contraseña requeridos' });
+  if (password.length < 4) return res.status(400).json({ error: 'La contraseña debe tener al menos 4 caracteres' });
+  const exists = db.prepare('SELECT id FROM users WHERE username=?').get(username.toLowerCase().trim());
+  if (exists) return res.status(409).json({ error: 'El usuario ya existe' });
+  const { hash, salt } = hashPassword(password);
+  const id = uid();
+  db.prepare('INSERT INTO users (id, username, hash, salt, name, email, role, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,1,?,?)')
+    .run(id, username.toLowerCase().trim(), hash, salt, name || username, email || '', role || 'user', now(), now());
+  res.json({ id, username: username.toLowerCase().trim(), name: name || username, email: email || '', role: role || 'user' });
+}));
+
+app.delete('/api/auth/users/:id', wrap((req, res) => {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Solo administradores' });
+  const count = db.prepare('SELECT COUNT(*) n FROM users WHERE active=1').get().n;
+  if (count <= 1) return res.status(400).json({ error: 'No puedes eliminar el único usuario activo' });
+  db.prepare('UPDATE users SET active=0, updated_at=? WHERE id=?').run(now(), req.params.id);
+  db.prepare('DELETE FROM sessions WHERE user_id=?').run(req.params.id);
+  res.json({ ok: true });
+}));
 
 // ---------- Ajustes ----------
 app.get('/api/settings', wrap((req, res) => {

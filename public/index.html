@@ -963,6 +963,47 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 </head>
 <body>
 
+<!-- ============================================================ -->
+<!-- PANTALLA DE LOGIN                                             -->
+<!-- ============================================================ -->
+<div id="loginScreen" style="display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px">
+  <div style="width:100%;max-width:380px;text-align:center">
+    <div style="margin-bottom:28px">
+      <svg width="64" height="64" viewBox="0 0 48 48" fill="none" style="margin-bottom:12px">
+        <path d="M24 5 L41 14.5 L24 24 L7 14.5 Z" fill="#c23be8"/>
+        <path d="M7 14.5 L24 24 L24 43 L7 33.5 Z" fill="#6f29e6"/>
+        <path d="M41 14.5 L24 24 L24 43 L41 33.5 Z" fill="#9a2ff0"/>
+        <path d="M15 10.4 L24 15.4 L19.5 17.9 L10.5 12.9 Z" fill="#e7b4ff" opacity=".85"/>
+        <path d="M29 31 h6.4 M35.4 31 l-2.8 -2.6 M35.4 31 l-2.8 2.6" stroke="#19f7a4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>
+      <div style="font-family:'Orbitron',monospace;font-weight:800;font-size:22px;color:#fff;letter-spacing:2px">MESHIPPING</div>
+      <div style="font-family:'Space Grotesk',sans-serif;font-size:13px;color:var(--cyan);letter-spacing:3px;margin-top:2px">// TERMINAL</div>
+    </div>
+    <div style="background:var(--panel3);border:1px solid var(--border);border-radius:var(--radius);padding:28px 24px">
+      <div style="font-weight:600;font-size:16px;margin-bottom:20px;color:var(--text)">Iniciar sesión</div>
+      <div id="loginError" style="display:none;background:rgba(255,93,122,.15);border:1px solid var(--danger);color:var(--danger);padding:8px 12px;border-radius:8px;margin-bottom:14px;font-size:13px"></div>
+      <input id="loginUser" type="text" placeholder="Usuario" autocomplete="username"
+        style="width:100%;padding:12px 14px;margin-bottom:12px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:15px;outline:none;font-family:inherit"
+        onfocus="this.style.borderColor='var(--cyan)'" onblur="this.style.borderColor='var(--border)'"
+        onkeydown="if(event.key==='Enter')document.getElementById('loginPass').focus()">
+      <input id="loginPass" type="password" placeholder="Contraseña" autocomplete="current-password"
+        style="width:100%;padding:12px 14px;margin-bottom:18px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:15px;outline:none;font-family:inherit"
+        onfocus="this.style.borderColor='var(--cyan)'" onblur="this.style.borderColor='var(--border)'"
+        onkeydown="if(event.key==='Enter')doLogin()">
+      <button onclick="doLogin()" id="loginBtn"
+        style="width:100%;padding:12px;background:var(--grad);border:none;border-radius:10px;color:#fff;font-weight:700;font-size:15px;cursor:pointer;font-family:inherit;letter-spacing:.5px;transition:.2s">
+        Entrar
+      </button>
+    </div>
+    <div style="margin-top:16px;font-size:12px;color:var(--muted2)">Sistema Empresarial v2.0</div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- APP (oculta hasta autenticar)                                 -->
+<!-- ============================================================ -->
+<div id="appContainer" style="display:none">
+
 <header class="topbar">
   <button class="menu-btn" onclick="openDrawer()" title="Menú" aria-label="Abrir menú">
     <span></span><span></span><span></span>
@@ -1030,7 +1071,13 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
     <div class="drawer-label" style="padding:14px 10px 6px">Sistema</div>
     <button class="drawer-item" data-v="settings"  onclick="drawerGo('settings')"><span class="di-ic">⚙️</span><span class="di-lbl">Ajustes</span><span class="di-arrow">→</span></button>
   </nav>
-  <div class="drawer-foot">v2.0 · <span>MESHIPPING // TERMINAL</span></div>
+    <button class="drawer-item" data-v="users" onclick="drawerGo('settings');setTimeout(showUsersPanel,100)" style="margin-top:4px"><span class="di-ic">👤</span><span class="di-lbl">Usuarios</span><span class="di-arrow">→</span></button>
+    <button class="drawer-item" onclick="if(confirm('¿Cerrar sesión?'))logout()" style="color:var(--danger)"><span class="di-ic">🚪</span><span class="di-lbl">Cerrar sesión</span><span class="di-arrow">→</span></button>
+  </nav>
+  <div class="drawer-foot">
+    <div id="userBadge" style="margin-bottom:4px;font-size:13px"></div>
+    v2.0 · <span>MESHIPPING // TERMINAL</span>
+  </div>
 </aside>
 
 <main>
@@ -1636,16 +1683,76 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 <button id="quoteFab" onclick="openCurrentQuote()" style="display:none">🧾 Ver cotización (<span id="fabCount">0</span>)</button>
 
 <div id="toast"></div>
+</div><!-- /appContainer -->
 
 <script>
 // ============================================================
 // API helper
 // ============================================================
+let _authToken = localStorage.getItem('auth_token') || '';
+let _currentUser = null;
+function authHeaders() {
+  const h = {'Content-Type':'application/json'};
+  if(_authToken) h['X-Auth-Token'] = _authToken;
+  return h;
+}
 const api = {
-  async get(u){ return handle(await fetch(u)); },
-  async send(m,u,b){ return handle(await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})})); },
+  async get(u){ return handle(await fetch(u,{headers:authHeaders()})); },
+  async send(m,u,b){ return handle(await fetch(u,{method:m,headers:authHeaders(),body:JSON.stringify(b||{})})); },
 };
-async function handle(r){ const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||('Error '+r.status)); return d; }
+async function handle(r){
+  const d = await r.json().catch(()=>({}));
+  if(r.status===401 && !r.url.includes('/api/auth/')){ logout(); throw new Error('Sesión expirada'); }
+  if(!r.ok) throw new Error(d.error||('Error '+r.status));
+  return d;
+}
+
+async function doLogin(){
+  const u=document.getElementById('loginUser').value.trim();
+  const p=document.getElementById('loginPass').value;
+  const errEl=document.getElementById('loginError');
+  if(!u||!p){ errEl.textContent='Ingresa usuario y contraseña'; errEl.style.display='block'; return; }
+  const btn=document.getElementById('loginBtn');
+  btn.disabled=true; btn.textContent='Entrando...';
+  try{
+    const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){ errEl.textContent=d.error||'Error al iniciar sesión'; errEl.style.display='block'; btn.disabled=false; btn.textContent='Entrar'; return; }
+    _authToken=d.token; _currentUser=d.user;
+    try{localStorage.setItem('auth_token',d.token);}catch(e){}
+    showApp();
+  }catch(e){ errEl.textContent='Error de conexión'; errEl.style.display='block'; btn.disabled=false; btn.textContent='Entrar'; }
+}
+
+function logout(){
+  fetch('/api/auth/logout',{method:'POST',headers:authHeaders()}).catch(()=>{});
+  _authToken=''; _currentUser=null;
+  try{localStorage.removeItem('auth_token');}catch(e){}
+  document.getElementById('appContainer').style.display='none';
+  document.getElementById('loginScreen').style.display='flex';
+  document.getElementById('loginPass').value='';
+  document.getElementById('loginError').style.display='none';
+}
+
+async function checkAuth(){
+  if(!_authToken){ document.getElementById('loginScreen').style.display='flex'; return; }
+  try{
+    _currentUser=await fetch('/api/auth/me',{headers:authHeaders()}).then(r=>{if(!r.ok) throw 0; return r.json();});
+    showApp();
+  }catch(e){ _authToken=''; try{localStorage.removeItem('auth_token');}catch(e){} document.getElementById('loginScreen').style.display='flex'; }
+}
+
+function showApp(){
+  document.getElementById('loginScreen').style.display='none';
+  document.getElementById('appContainer').style.display='block';
+  updateUserBadge();
+  boot();
+}
+
+function updateUserBadge(){
+  const el=document.getElementById('userBadge');
+  if(el && _currentUser) el.innerHTML=`<span style="color:var(--cyan)">${esc(_currentUser.name||_currentUser.username)}</span>`;
+}
 
 // ============================================================
 // State
@@ -2788,6 +2895,69 @@ function logoFile(e){ const f=e.target.files[0]; if(!f) return; if(f.size>120000
 async function saveSettings(){
   const b={}; SETTING_KEYS.forEach(k=>{ const el=$('s_'+k); if(el) b[k]=el.value; });
   try{ S.settings=await api.send('PUT','/api/settings',b); applyBranding(); toast('Ajustes guardados ✓'); }
+  catch(e){ toast(e.message,true); }
+}
+
+// ===== Gestión de usuarios =====
+function showUsersPanel(){
+  openModal(`<div style="max-width:520px;margin:auto">
+    <h2 style="margin:0 0 14px">👤 Usuarios del sistema</h2>
+    <div id="usersList" style="margin-bottom:16px"><div class="hint">Cargando...</div></div>
+    <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:8px">
+      <h3 style="margin:0 0 10px;font-size:14px">Crear usuario nuevo</h3>
+      <div class="form-row" style="gap:8px;display:flex;flex-wrap:wrap">
+        <input id="nuUser" placeholder="Usuario" style="flex:1;min-width:120px" class="inp">
+        <input id="nuName" placeholder="Nombre" style="flex:1;min-width:120px" class="inp">
+      </div>
+      <div class="form-row" style="gap:8px;display:flex;flex-wrap:wrap;margin-top:8px">
+        <input id="nuEmail" type="email" placeholder="Correo electrónico" style="flex:1;min-width:200px" class="inp">
+      </div>
+      <div class="form-row" style="gap:8px;display:flex;flex-wrap:wrap;margin-top:8px">
+        <input id="nuPass" type="password" placeholder="Contraseña" style="flex:1;min-width:120px" class="inp">
+        <select id="nuRole" class="inp" style="flex:0 0 120px"><option value="admin">Admin</option><option value="user">Usuario</option></select>
+      </div>
+      <button class="btn accent" style="margin-top:10px" onclick="createUser()">Crear usuario</button>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px">
+      <h3 style="margin:0 0 10px;font-size:14px">Cambiar mi contraseña</h3>
+      <div class="form-row" style="gap:8px;display:flex;flex-wrap:wrap">
+        <input id="cpCurrent" type="password" placeholder="Contraseña actual" style="flex:1;min-width:140px" class="inp">
+        <input id="cpNew" type="password" placeholder="Nueva contraseña" style="flex:1;min-width:140px" class="inp">
+      </div>
+      <button class="btn" style="margin-top:10px" onclick="changeMyPassword()">Cambiar</button>
+    </div>
+  </div>`);
+  loadUsersList();
+}
+async function loadUsersList(){
+  try{
+    const users=await api.get('/api/auth/users');
+    const el=$('usersList'); if(!el) return;
+    if(!users.length){ el.innerHTML='<div class="hint">No hay usuarios</div>'; return; }
+    el.innerHTML=users.map(u=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)">
+      <span style="font-size:20px">${u.active?'🟢':'🔴'}</span>
+      <div style="flex:1"><b>${esc(u.name||u.username)}</b> <span style="color:var(--muted);font-size:13px">@${esc(u.username)}</span>
+        ${u.email?`<div style="font-size:12px;color:var(--cyan)">${esc(u.email)}</div>`:''}
+        <div style="font-size:12px;color:var(--muted2)">${u.role} · creado ${fmtDate(u.created_at)}</div></div>
+      ${u.active && users.filter(x=>x.active).length>1 ? `<button class="btn sm danger" onclick="deleteUser('${u.id}','${esc(u.username)}')">Desactivar</button>` : ''}
+    </div>`).join('');
+  }catch(e){ const el=$('usersList'); if(el) el.innerHTML='<div class="hint" style="color:var(--danger)">'+esc(e.message)+'</div>'; }
+}
+async function createUser(){
+  const u=$('nuUser').value.trim(), n=$('nuName').value.trim(), e=$('nuEmail').value.trim(), p=$('nuPass').value, r=$('nuRole').value;
+  if(!u||!p){ toast('Usuario y contraseña requeridos',true); return; }
+  try{ await api.send('POST','/api/auth/users',{username:u,password:p,name:n||u,email:e,role:r}); toast('Usuario creado ✓'); loadUsersList(); $('nuUser').value=''; $('nuName').value=''; $('nuEmail').value=''; $('nuPass').value=''; }
+  catch(e){ toast(e.message,true); }
+}
+async function deleteUser(id,name){
+  if(!confirm('¿Desactivar usuario '+name+'?')) return;
+  try{ await api.send('DELETE','/api/auth/users/'+id); toast('Usuario desactivado'); loadUsersList(); }
+  catch(e){ toast(e.message,true); }
+}
+async function changeMyPassword(){
+  const cur=$('cpCurrent').value, nw=$('cpNew').value;
+  if(!cur||!nw){ toast('Ambos campos requeridos',true); return; }
+  try{ await api.send('POST','/api/auth/change-password',{current:cur,newPassword:nw}); toast('Contraseña actualizada ✓'); $('cpCurrent').value=''; $('cpNew').value=''; }
   catch(e){ toast(e.message,true); }
 }
 
@@ -5170,7 +5340,7 @@ async function renderReports(){
   }catch(e){ $('reportsContent').innerHTML = emptyBox('Error','No se pudieron cargar los reportes'); }
 }
 
-boot();
+checkAuth();
 </script>
 </body>
 </html>
